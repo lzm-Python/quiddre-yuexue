@@ -28,6 +28,21 @@ function createWindow() {
     });
 
     Menu.setApplicationMenu(null);
+
+    // 跟读录音需要麦克风
+    try {
+        const ses = win.webContents.session;
+        if (ses.setPermissionRequestHandler) {
+            ses.setPermissionRequestHandler((wc, permission, cb) => {
+                if (permission === 'media' || permission === 'audioCapture' || permission === 'microphone') cb(true);
+                else cb(false);
+            });
+        }
+        if (ses.setPermissionCheckHandler) {
+            ses.setPermissionCheckHandler((wc, permission) => permission === 'media' || permission === 'audioCapture' || permission === 'microphone');
+        }
+    } catch (e) {}
+
     win.loadFile(path.join(__dirname, 'app', 'index.html'));
 
     win.once('ready-to-show', () => {
