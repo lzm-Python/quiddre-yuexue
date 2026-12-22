@@ -1,6 +1,6 @@
 /* 粤学网页版 · 离线缓存
    页面走网络优先（保证更新能拿到），音频等静态资源走缓存优先（省流量、可离线）。 */
-const CACHE = 'yuexue-v4';
+const CACHE = 'yuexue-v5';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
