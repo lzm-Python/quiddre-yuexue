@@ -220,6 +220,15 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
   .qopts{gap:8px;}
   .qopt{padding:14px 8px;font-size:16px;}
 }
+/* 跟读打分 */
+.fdscore{margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 12px 10px;text-align:center;}
+.fdscore:empty{display:none;}
+.fdrow{display:flex;align-items:center;justify-content:center;gap:16px;}
+.fdtotal{font-size:36px;line-height:1;font-weight:700;color:var(--gold);}
+.fdtotal span{font-size:13px;margin-left:2px;vertical-align:11px;font-weight:400;color:var(--ink);opacity:.55;}
+.fdtwo{display:flex;flex-direction:column;gap:5px;align-items:flex-start;}
+.fdtwo span{font-size:12px;color:var(--ink);background:var(--cream);border-radius:10px;padding:5px 10px;white-space:nowrap;}
+.fdtip{margin-top:8px;font-size:12px;color:#8a7b6e;line-height:1.6;padding:0 4px;}
 </style>
 </head>
 <body>
@@ -800,7 +809,7 @@ function fdDecode(ab, cb){
     if(!AC){ cb(null); return; }
     const ac = new AC();
     ac.decodeAudioData(ab.slice(0), function(buf){
-      const r = {peaks:fdPeaks(buf, 48), dur:buf.duration};
+      const r = {peaks:fdPeaks(buf, 48), env:fdRms(buf, 96), dur:buf.duration};
       try{ ac.close(); }catch(e){}
       cb(r);
     }, function(){ try{ ac.close(); }catch(e){} cb(null); });
@@ -819,6 +828,7 @@ function fdPaint(){
     + fdWave(fdOrig, 'orig')
     + '<div class="fdlabel">我的' + (fdMine ? '　' + fdMine.dur.toFixed(1) + ' 秒' : (fdState === 'rec' ? '　录音中 ' + fdSecs + ' 秒' : '')) + '</div>'
     + fdWave(fdMine, 'mine');
+  fdPaintScore();
 }
 function fdLoadOrig(){
   const it = FOLLOW[fdIdx];
@@ -881,13 +891,89 @@ function fdBeginRec(){
     render();
   });
 }
+function fdRms(buf, n){
+  const ch = buf.getChannelData(0), L = ch.length;
+  const step = Math.max(1, Math.floor(L / n));
+  const out = [];
+  for(let i = 0; i < n; i++){
+    let s = 0, c = 0;
+    for(let k = i * step; k < (i + 1) * step && k < L; k += 2){ const v = ch[k]; s += v * v; c++; }
+    out.push(c ? Math.sqrt(s / c) : 0);
+  }
+  return out;
+}
+function fdTrim(v){
+  const mx = Math.max.apply(null, v) || 1;
+  const th = mx * 0.1;
+  let s = 0, e = v.length - 1;
+  while(s < v.length && v[s] < th) s++;
+  while(e > s && v[e] < th) e--;
+  if(s >= v.length) return [0, 1];
+  return [s, Math.max(s + 1, e + 1)];
+}
+function fdResample(v, s, e, n){
+  const out = [], L = Math.max(1, e - s);
+  for(let i = 0; i < n; i++){
+    const a = s + Math.floor(L * i / n);
+    const b = Math.max(a + 1, s + Math.floor(L * (i + 1) / n));
+    let m = 0;
+    for(let k = a; k < b && k < v.length; k++){ if(v[k] > m) m = v[k]; }
+    out.push(m);
+  }
+  const mx = Math.max.apply(null, out) || 1;
+  return out.map(function(x){ return x / mx; });
+}
+function fdCorr(x, y){
+  const n = Math.min(x.length, y.length);
+  if(n < 3) return 0;
+  let sx = 0, sy = 0;
+  for(let i = 0; i < n; i++){ sx += x[i]; sy += y[i]; }
+  const mx = sx / n, my = sy / n;
+  let a = 0, b = 0, c = 0;
+  for(let i = 0; i < n; i++){ const dx = x[i] - mx, dy = y[i] - my; a += dx * dy; b += dx * dx; c += dy * dy; }
+  if(b <= 0 || c <= 0) return 0;
+  return a / Math.sqrt(b * c);
+}
+function fdScore(o, m){
+  if(!o || !m || !o.env || !m.env) return null;
+  const so = fdTrim(o.env), sm = fdTrim(m.env);
+  const dO = (so[1] - so[0]) / 96 * o.dur;
+  const dM = (sm[1] - sm[0]) / 96 * m.dur;
+  if(dO <= 0.05 || dM <= 0.05) return null;
+  const rate = dM / dO;
+  const r = fdCorr(fdResample(o.env, so[0], so[1], 40), fdResample(m.env, sm[0], sm[1], 40));
+  let st = 100 * Math.max(0, 1 - Math.abs(rate - 1) / 0.55);
+  st = Math.max(0, Math.min(100, st));
+  let se = 100 * Math.max(0, r);
+  se = Math.max(0, Math.min(100, se));
+  return {total: Math.round(st * 0.35 + se * 0.65), st: Math.round(st), se: Math.round(se), r: r, dO: dO, dM: dM, rate: rate};
+}
+function fdWord(s){
+  if(s >= 85) return "很像了，长短和起伏都对上了";
+  if(s >= 70) return "大体跟得上，句尾再收干净点";
+  if(s >= 55) return "节奏差一点，听着原音再跟一遍";
+  return "还差得远，先把句子拆成两段来读";
+}
+function fdPaintScore(){
+  const box = document.getElementById("fdscore");
+  if(!box) return;
+  const s = fdScore(fdOrig, fdMine);
+  if(!s){ box.innerHTML = ""; return; }
+  const sec = fdState === "rec" ? Math.max(1, fdSecs) : s.dM;
+  const gap = Math.abs(s.dO - s.dM);
+  const short = s.rate < 0.45 ? "，只录到一小段，重来一遍" : "";
+  const dir = gap < 0.25 ? "差不多" : (s.dM < s.dO ? "比原音快 " + gap.toFixed(1) + " 秒" : "比原音慢 " + gap.toFixed(1) + " 秒");
+  box.innerHTML = '<div class="fdrow"><div class="fdtotal">' + s.total + '<span>分</span></div>'
+    + '<div class="fdtwo"><span>时长 ' + s.st + '</span><span>起伏 ' + s.se + '</span></div></div>'
+    + '<div class="fdtip">' + fdWord(s.total) + '　·　原音发声 ' + s.dO.toFixed(1) + ' 秒 / 我 ' + sec.toFixed(1) + ' 秒，' + dir + short + '</div>';
+}
 function renderFollow(w){
   const it = FOLLOW[fdIdx];
   const recBtn = fdState === 'rec'
     ? '<button class="main rec" id="fdrec">停止录音 ' + fdSecs + 's</button>'
     : '<button class="main" id="fdrec">开始录音</button>';
   w.innerHTML = '<h2 class="sec">跟读对比</h2>'
-    + '<p class="sub">先点「听原音」，再录一遍自己的，两条波形摆一起看长短和起伏</p>'
+    + '<p class="sub">先点「听原音」，再录一遍自己的，两条波形摆一起看长短和起伏，录完会打个分</p>'
     + '<div class="panel fdbox">'
     + '<div class="fdword' + (it.w.length > 9 ? ' small' : '') + '">' + it.w + '</div>'
     + '<div class="fdjp">' + it.j + '</div>'
@@ -898,6 +984,7 @@ function renderFollow(w){
     + (fdState === 'done' ? '<button id="fdmy">听我的</button><button id="fdagain">重录</button>' : '')
     + '</div>'
     + '<div class="fdwaves" id="fdwaves"></div>'
+    + '<div class="fdscore" id="fdscore"></div>'
     + '</div>'
     + '<div class="fdnav"><button id="fdprev">上一句</button><span>' + (fdIdx + 1) + ' / ' + FOLLOW.length + '</span><button id="fdnext">下一句</button></div>';
 
@@ -1126,7 +1213,7 @@ function renderAbout(w){
     + '<p class="sub">粤学 · 粤拼声母韵母与九声六调</p>'
     + '<div class="panel aboutbox">'
     + '<div class="aname">粤 学</div>'
-    + '<div class="aver">版本 1.4.0</div>'
+    + '<div class="aver">版本 1.4.5</div>'
     + '<div class="acopy"><b>© 2026 Quiddre (LZM). All Rights Reserved.</b></div>'
     + '<div class="acopy">本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。</div>'
     + '</div>'
