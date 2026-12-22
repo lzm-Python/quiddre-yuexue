@@ -119,11 +119,17 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
 .fcard .fc-jp{font-size:16px;color:var(--green);margin-top:12px;}
 .fcard .fc-zh{font-size:18px;color:var(--ink2);margin-top:14px;}
 .fcard .fc-tip{position:absolute;bottom:14px;font-size:11px;color:#b8a99c;}
-.fbtns{display:flex;gap:12px;}
-.fbtns button{padding:12px 26px;border-radius:14px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;color:var(--ink);}
+.fbtns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:92vw;}
+.fbtns button{padding:12px 20px;border-radius:14px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;color:var(--ink);white-space:nowrap;}
 .fbtns button.main{background:var(--red);color:#fff;border-color:var(--red);}
 .fbtns button:hover{filter:brightness(.97);}
 .fprogress{font-size:12px;color:var(--ink2);letter-spacing:1px;}
+.fbtns button.hard{color:#b23a2f;border-color:#e8c4bd;}
+.fbtns button.mid{color:#8a6a1f;border-color:#e6d5ae;}
+.srsdone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:70%;text-align:center;}
+.srsdone .sbig{font-size:26px;font-weight:800;color:var(--red);letter-spacing:2px;}
+.srsdone .srow{font-size:13px;color:var(--ink2);letter-spacing:1px;}
+.srsdone .srow.warm{color:var(--gold);}
 
 /* 练习 */
 .quizwrap{max-width:640px;margin:0 auto;}
@@ -434,35 +440,146 @@ function renderDict(w){
   q.oninput = run; q.focus(); run();
 }
 
-/* ---------- 闪卡 ---------- */
+/* ---------- 闪卡（间隔重复） ---------- */
 let fi = 0, flipped = false;
 const FLASH = [];
-DATA.words.forEach(function(x){ FLASH.push({w:x.w,j:x.jp,z:x.zh,a:x.a}); });
+DATA.words.forEach(function(x){ FLASH.push({k:'w:'+x.w+'|'+x.jp, w:x.w, j:x.jp, z:x.zh, a:x.a}); });
 DATA.dialogues.forEach(function(d){
-  d.lines.forEach(function(l){ FLASH.push({w:l.c,j:l.jp,z:l.zh,a:l.a}); });
+  d.lines.forEach(function(l){ FLASH.push({k:'d:'+l.c+'|'+l.jp, w:l.c, j:l.jp, z:l.zh, a:l.a}); });
 });
+
+const SRS_KEY = 'yuexue_srs_1';
+const DAY = 86400000;
+let SRS = {};
+let QUEUE = [];
+let SRS_DONE = 0;
+let srsInited = false;
+
+function srsLoad(){
+  try{ const s = localStorage.getItem(SRS_KEY); SRS = s ? (JSON.parse(s) || {}) : {}; }
+  catch(e){ SRS = {}; }
+  if(typeof SRS !== 'object' || SRS === null) SRS = {};
+}
+function srsSave(){
+  try{ localStorage.setItem(SRS_KEY, JSON.stringify(SRS)); }catch(e){}
+}
+function srsOf(it){
+  if(!SRS[it.k]) SRS[it.k] = {iv:0, ease:2.5, due:0, reps:0, lapses:0};
+  const r = SRS[it.k];
+  if(typeof r.iv !== 'number') r.iv = 0;
+  if(typeof r.ease !== 'number') r.ease = 2.5;
+  if(typeof r.due !== 'number') r.due = 0;
+  if(typeof r.reps !== 'number') r.reps = 0;
+  if(typeof r.lapses !== 'number') r.lapses = 0;
+  return r;
+}
+function srsDueList(){
+  const now = Date.now(), due = [], fresh = [];
+  FLASH.forEach(function(it, i){
+    const r = SRS[it.k];
+    if(!r) fresh.push(i);
+    else if(r.due <= now) due.push(i);
+  });
+  return {due:due, fresh:fresh};
+}
+function srsStats(){
+  let mastered = 0, learning = 0;
+  FLASH.forEach(function(it){
+    const r = SRS[it.k];
+    if(!r) return;
+    if(r.iv >= 21) mastered++; else learning++;
+  });
+  const d = srsDueList();
+  return {mastered:mastered, learning:learning, due:d.due.length + d.fresh.length};
+}
+function srsBuildQueue(){
+  const d = srsDueList();
+  QUEUE = shuffleArr(d.due).concat(shuffleArr(d.fresh)).slice(0, 20);
+  fi = 0; flipped = false; SRS_DONE = 0;
+}
+function srsGrade(it, g){
+  const r = srsOf(it);
+  const now = Date.now();
+  r.reps++;
+  if(g === 0){
+    r.lapses++;
+    r.ease = Math.max(1.3, r.ease - 0.2);
+    r.iv = 0;
+    r.due = now + 10 * 60000;
+    if(QUEUE.length < 40) QUEUE.push(QUEUE[fi]);
+  }else if(g === 1){
+    r.ease = Math.max(1.3, r.ease - 0.05);
+    r.iv = Math.max(1, Math.round((r.iv > 0 ? r.iv : 1) * 1.2));
+    r.due = now + r.iv * DAY;
+  }else{
+    r.ease = Math.min(2.8, r.ease + 0.05);
+    r.iv = r.iv > 0 ? Math.round(r.iv * r.ease) : 1;
+    r.due = now + r.iv * DAY;
+  }
+  srsSave();
+  SRS_DONE++;
+  fi++;
+  flipped = false;
+  render();
+}
+
 function renderFlash(w){
-  const it = FLASH[fi];
-  w.innerHTML = '<h2 class="sec">闪卡记忆</h2><p class="sub">先听音，再回想词义 · 共 ' + FLASH.length + ' 张</p>'
+  if(!srsInited){ srsInited = true; srsLoad(); srsBuildQueue(); }
+  const st = srsStats();
+  if(fi >= QUEUE.length){
+    const left = st.due;
+    w.innerHTML = '<h2 class="sec">闪卡记忆</h2>'
+      + '<div class="srsdone">'
+      + '<div class="sbig">' + (SRS_DONE > 0 ? '这一轮走完了' : '今天没有到期的卡') + '</div>'
+      + '<div class="srow">本轮评分 ' + SRS_DONE + ' 张　已掌握 ' + st.mastered + ' 张　学习中 ' + st.learning + ' 张</div>'
+      + '<div class="srow warm">' + (left > 0 ? '还有 ' + left + ' 张到期，可以接着复习' : '全部清完了，明天再来') + '</div>'
+      + '<div class="fbtns" style="margin-top:20px">'
+      + (left > 0 ? '<button class="main" id="srsnext">继续复习</button>' : '<button class="main" id="srsnext">刷新看看</button>')
+      + '<button id="srsreset">清空进度</button>'
+      + '</div></div>';
+    document.getElementById('srsnext').onclick = function(){ srsBuildQueue(); render(); };
+    document.getElementById('srsreset').onclick = function(){
+      if(confirm('清空所有记忆进度，从头开始？')){
+        SRS = {}; srsSave(); QUEUE = []; fi = 0; SRS_DONE = 0; srsBuildQueue(); render();
+      }
+    };
+    return;
+  }
+  const it = FLASH[QUEUE[fi]];
+  const r = srsOf(it);
+  let meta;
+  if(!r.reps) meta = '新卡';
+  else if(r.iv > 0) meta = '复习 ' + r.reps + ' 次　下次约 ' + r.iv + ' 天后';
+  else meta = '复习 ' + r.reps + ' 次　稍后再来';
+  w.innerHTML = '<h2 class="sec">闪卡记忆</h2>'
+    + '<p class="sub">间隔重复 · 剩 ' + (QUEUE.length - fi) + ' 张 · 已掌握 ' + st.mastered + ' / ' + FLASH.length + '</p>'
     + '<div class="flash">'
     + '<div class="fcard" id="fcard">'
     + '<div class="fc-word">' + it.w + '</div>'
     + '<div class="fc-jp">' + it.j + '</div>'
     + '<div class="fc-zh" id="fzh">' + (flipped ? it.z : '（点击卡片看释义）') + '</div>'
-    + '<div class="fc-tip">空格 = 翻面 · ← → = 上下张</div>'
+    + '<div class="fc-tip">空格 = 翻面　1 忘了　2 有点难　3 记住了</div>'
     + '</div>'
-    + '<div class="fprogress">' + (fi + 1) + ' / ' + FLASH.length + '</div>'
+    + '<div class="fprogress">' + meta + '</div>'
     + '<div class="fbtns">'
-    + '<button id="prev">上一张</button>'
-    + '<button class="main" id="play">听粤语</button>'
-    + '<button id="next">下一张</button>'
+    + '<div style="flex:1 0 100%;text-align:center"><button id="play" style="width:132px">听粤语</button></div>'
+    + (flipped
+        ? '<button class="hard" id="g0">忘了</button><button class="mid" id="g1">有点难</button><button class="main" id="g2">记住了</button>'
+        : '<button class="main" id="flip">看释义</button>')
     + '</div></div>';
-  const card = document.getElementById('fcard');
-  card.onclick = function(){ flipped = !flipped; document.getElementById('fzh').textContent = flipped ? it.z : '（点击卡片看释义）'; };
+  document.getElementById('fcard').onclick = function(){
+    flipped = !flipped;
+    document.getElementById('fzh').textContent = flipped ? it.z : '（点击卡片看释义）';
+    render();
+  };
   document.getElementById('play').onclick = function(){ say(it.a); };
-  document.getElementById('prev').onclick = function(){ fi = (fi - 1 + FLASH.length) % FLASH.length; render(); };
-  document.getElementById('next').onclick = function(){ fi = (fi + 1) % FLASH.length; render(); };
-  say(it.a);
+  const fb = document.getElementById('flip');
+  if(fb) fb.onclick = function(){ flipped = true; render(); };
+  ['g0','g1','g2'].forEach(function(id, i){
+    const b = document.getElementById(id);
+    if(b) b.onclick = function(){ srsGrade(it, i); };
+  });
+  if(!flipped) say(it.a);
 }
 
 /* ---------- 练习（测验） ---------- */
@@ -625,12 +742,12 @@ function renderAbout(w){
     + '<p class="sub">粤学 · 粤拼声母韵母与九声六调</p>'
     + '<div class="panel aboutbox">'
     + '<div class="aname">粤 学</div>'
-    + '<div class="aver">版本 1.2.5</div>'
+    + '<div class="aver">版本 1.3.0</div>'
     + '<div class="acopy"><b>© 2026 Quiddre (LZM). All Rights Reserved.</b></div>'
     + '<div class="acopy">本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。</div>'
     + '</div>'
     + '<div class="panel" style="text-align:center">'
-    + '<p class="sub" style="margin:0">粤语学习工具 · 160 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习与闪卡</p>'
+    + '<p class="sub" style="margin:0">粤语学习工具 · 160 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 间隔重复闪卡</p>'
     + '</div>';
 }
 /* ---------- 通用绑定 ---------- */
@@ -644,9 +761,11 @@ function bindSpeak(root){
 /* ---------- 键盘 ---------- */
 document.addEventListener('keydown', function(e){
   if(cur !== 'flash') return;
-  if(e.code === 'Space'){ e.preventDefault(); document.getElementById('fcard').click(); }
-  if(e.code === 'ArrowRight'){ document.getElementById('next').click(); }
-  if(e.code === 'ArrowLeft'){ document.getElementById('prev').click(); }
+  if(e.code === 'Space'){ e.preventDefault(); const c = document.getElementById('fcard'); if(c) c.click(); return; }
+  if(e.key === '1' || e.code === 'Numpad1'){ const b = document.getElementById('g0'); if(b) b.click(); }
+  if(e.key === '2' || e.code === 'Numpad2'){ const b = document.getElementById('g1'); if(b) b.click(); }
+  if(e.key === '3' || e.code === 'Numpad3'){ const b = document.getElementById('g2'); if(b) b.click(); }
+  if(e.code === 'ArrowRight'){ const b = document.getElementById('flip'); if(b) b.click(); }
 });
 
 renderTabs();
