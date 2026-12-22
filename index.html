@@ -115,7 +115,8 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
   display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;
   position:relative; user-select:none;
 }
-.fcard .fc-word{font-size:44px;font-weight:800;color:var(--red);letter-spacing:3px;}
+.fcard .fc-word{font-size:44px;font-weight:800;color:var(--red);letter-spacing:3px;text-align:center;}
+.fcard .fc-word.small{font-size:28px;line-height:1.45;letter-spacing:1px;padding:0 16px;word-break:break-word;}
 .fcard .fc-jp{font-size:16px;color:var(--green);margin-top:12px;}
 .fcard .fc-zh{font-size:18px;color:var(--ink2);margin-top:14px;}
 .fcard .fc-tip{position:absolute;bottom:14px;font-size:11px;color:#b8a99c;}
@@ -133,6 +134,7 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
 /* 跟读 */
 .fdbox{max-width:640px;margin:0 auto;text-align:center;}
 .fdword{font-size:34px;font-weight:800;color:var(--red);letter-spacing:2px;line-height:1.35;}
+.fdword.small{font-size:25px;letter-spacing:1px;word-break:break-word;}
 .fdjp{font-size:15px;color:var(--green);margin-top:8px;}
 .fdzh{font-size:15px;color:var(--ink2);margin-top:8px;}
 .fdbtnrow{margin-top:18px;}
@@ -146,6 +148,28 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
 .fdnav{display:flex;gap:14px;justify-content:center;align-items:center;margin-top:16px;font-size:13px;color:var(--ink2);}
 .fdnav button{padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink);font-size:13px;}
 .fbtns button.rec{background:#2b6b4a;border-color:#2b6b4a;color:#fff;}
+/* 记录 */
+.recwrap{max-width:680px;margin:0 auto;}
+.recgrid{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:16px;}
+.recbox{flex:1 1 126px;background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:12px 8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.04);}
+.recbox b{display:block;font-size:23px;color:var(--red);font-weight:800;letter-spacing:1px;line-height:1.25;}
+.recbox span{font-size:11px;color:var(--ink2);letter-spacing:1px;}
+.recsec{font-size:12px;color:var(--ink2);letter-spacing:2px;margin:14px 0 6px;}
+.recbar{display:flex;align-items:flex-end;gap:8px;height:120px;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px;}
+.recbar div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100%;}
+.recbar i{display:block;width:100%;max-width:34px;background:var(--gold);border-radius:4px 4px 0 0;min-height:3px;}
+.recbar em{font-style:normal;font-size:10px;color:var(--ink2);}
+.recbar b{font-size:10px;color:var(--ink);font-weight:600;}
+.witem{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;}
+.witem .wt{flex:0 0 auto;font-size:10px;color:#a03b22;border:1px solid #e8c4bd;border-radius:6px;padding:2px 6px;white-space:nowrap;}
+.witem .wm{flex:1;font-size:14px;color:var(--ink);line-height:1.4;}
+.witem .wm small{display:block;font-size:11px;color:var(--green);margin-top:2px;}
+.witem .wn{font-size:12px;color:var(--ink2);white-space:nowrap;}
+.recbtns{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap;}
+.recbtns button{padding:11px 20px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:13px;cursor:pointer;color:var(--ink);white-space:nowrap;}
+.recbtns button.main{background:var(--red);color:#fff;border-color:var(--red);}
+.recempty{font-size:13px;color:var(--ink2);text-align:center;padding:20px 0;}
+
 
 
 /* 练习 */
@@ -276,6 +300,7 @@ const VIEWS = [
   {k:'flash', n:'闪卡'},
   {k:'quiz', n:'练习'},
   {k:'follow', n:'跟读'},
+  {k:'rec', n:'记录'},
   {k:'about', n:'关于'},
 ];
 let cur = 'initials';
@@ -308,6 +333,7 @@ function render(){
   if(cur === 'flash') return renderFlash(w);
   if(cur === 'quiz') return renderQuiz(w);
   if(cur === 'follow') return renderFollow(w);
+  if(cur === 'rec') return renderRec(w);
   if(cur === 'about') return renderAbout(w);
 }
 
@@ -536,6 +562,7 @@ function srsGrade(it, g){
     r.due = now + r.iv * DAY;
   }
   srsSave();
+  recCard();
   SRS_DONE++;
   fi++;
   flipped = false;
@@ -574,7 +601,7 @@ function renderFlash(w){
     + '<p class="sub">间隔重复 · 剩 ' + (QUEUE.length - fi) + ' 张 · 已掌握 ' + st.mastered + ' / ' + FLASH.length + '</p>'
     + '<div class="flash">'
     + '<div class="fcard" id="fcard">'
-    + '<div class="fc-word">' + it.w + '</div>'
+    + '<div class="fc-word' + (it.w.length > 7 ? ' small' : '') + '">' + it.w + '</div>'
     + '<div class="fc-jp">' + it.j + '</div>'
     + '<div class="fc-zh" id="fzh">' + (flipped ? it.z : '（点击卡片看释义）') + '</div>'
     + '<div class="fc-tip">空格 = 翻面　1 忘了　2 有点难　3 记住了</div>'
@@ -617,7 +644,7 @@ function shuffleArr(a){
 /* 题型一：听音辨调（不显示字和粤拼，只给声音，六选一） */
 function makeToneQ(t){
   return {
-    tag:'听音辨调', word:'', jp:'', audio:t.a,
+    id:'tone|' + t.a, tag:'听音辨调', word:'', jp:'', audio:t.a, show:'听发音辨调', ans:t.ex + ' · 第 ' + t.n + ' 调（' + t.d + '）',
     prompt:'听发音，判断是第几调',
     cols:2,
     opts: DATA.tones.map(function(x){ return {label:x.n + '　' + x.d, ok:x.n === t.n}; }),
@@ -635,7 +662,7 @@ function makeMeaningQ(w){
     return {label:z, ok:z === w.zh};
   });
   return {
-    tag:'听音选义', word:'', jp:'', audio:w.a,
+    id:'mean|' + w.a, tag:'听音选义', word:'', jp:'', audio:w.a, show:'听发音选意思', ans:w.w + '（' + w.jp + '）＝ ' + w.zh,
     prompt:'听发音，选出它对应的意思',
     cols:2, opts:opts,
     explain: w.w + '（' + w.jp + '）＝ ' + w.zh
@@ -652,7 +679,7 @@ function makeJpQ(w){
     return {label:p, ok:p === w.jp};
   });
   return {
-    tag:'看字选粤拼', word:w.w, jp:'', audio:'',
+    id:'jp|' + w.w, tag:'看字选粤拼', word:w.w, jp:'', audio:'', show:w.w, ans:w.w + ' ＝ ' + w.jp,
     prompt:'这个字的粤拼怎么写',
     cols:2, opts:opts,
     explain: w.w + ' ＝ ' + w.jp + '（' + w.zh + '）'
@@ -669,8 +696,8 @@ function buildQuiz(){
   return shuffleArr(list);
 }
 
-function startQuiz(){
-  qz = {list:buildQuiz(), idx:0, score:0, picked:null, done:false};
+function startQuiz(list){
+  qz = {list:(list && list.length ? list : buildQuiz()), idx:0, score:0, picked:null, done:false};
 }
 
 function renderQuiz(w){
@@ -724,8 +751,10 @@ function renderQuiz(w){
       if(qz.picked !== null) return;
       const i = parseInt(b.dataset.i, 10);
       qz.picked = i;
-      if(q.opts[i].ok){ qz.score++; }
+      const okNow = !!q.opts[i].ok;
+      if(okNow){ qz.score++; }
       else if(q.audio){ say(q.audio); }
+      recAnswer(q, okNow);
       render();
     };
   });
@@ -861,6 +890,7 @@ function fdBeginRec(){
       fdRevoke();
       fdUrl = URL.createObjectURL(fdBlob);
       fdState = 'done';
+      recFollow();
       render();
       if(fdBlob.arrayBuffer){
         fdBlob.arrayBuffer().then(function(ab){
@@ -891,7 +921,7 @@ function renderFollow(w){
   w.innerHTML = '<h2 class="sec">跟读对比</h2>'
     + '<p class="sub">先点「听原音」，再录一遍自己的，两条波形摆一起看长短和起伏</p>'
     + '<div class="panel fdbox">'
-    + '<div class="fdword">' + it.w + '</div>'
+    + '<div class="fdword' + (it.w.length > 9 ? ' small' : '') + '">' + it.w + '</div>'
     + '<div class="fdjp">' + it.j + '</div>'
     + '<div class="fdzh">' + it.z + '</div>'
     + '<div class="fbtns fdbtnrow">'
@@ -930,18 +960,210 @@ function renderFollow(w){
   fdLoadOrig();
 }
 
+/* ---------- 记录（错题本 + 统计） ---------- */
+const DAY_KEY = 'yuexue_day_1';
+const WRONG_KEY = 'yuexue_wrong_1';
+let RDAY = {}, WRONG = {};
+
+function pad2(n){ return n < 10 ? '0' + n : '' + n; }
+function todayKey(){
+  const d = new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function keyOfDate(d){
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function recLoad(){
+  try{ RDAY = JSON.parse(localStorage.getItem(DAY_KEY) || '{}') || {}; }catch(e){ RDAY = {}; }
+  try{ WRONG = JSON.parse(localStorage.getItem(WRONG_KEY) || '{}') || {}; }catch(e){ WRONG = {}; }
+  if(typeof RDAY !== 'object' || !RDAY) RDAY = {};
+  if(typeof WRONG !== 'object' || !WRONG) WRONG = {};
+}
+function recSave(){
+  try{ localStorage.setItem(DAY_KEY, JSON.stringify(RDAY)); }catch(e){}
+  try{ localStorage.setItem(WRONG_KEY, JSON.stringify(WRONG)); }catch(e){}
+}
+function dayOf(k){
+  if(!RDAY[k] || typeof RDAY[k] !== 'object') RDAY[k] = {q:0, r:0, c:0, f:0};
+  const x = RDAY[k];
+  ['q','r','c','f'].forEach(function(p){ if(typeof x[p] !== 'number') x[p] = 0; });
+  return x;
+}
+function recTouch(){
+  const d = dayOf(todayKey());
+  return d;
+}
+function recAnswer(q, ok){
+  const d = recTouch();
+  d.q++;
+  if(ok) d.r++;
+  const id = q.id;
+  if(!ok){
+    if(!WRONG[id]) WRONG[id] = {tag:q.tag, show:q.show || '', ans:q.ans || '', n:0, ok:0, t:0};
+    WRONG[id].n++;
+    WRONG[id].ok = 0;
+    WRONG[id].t = Date.now();
+  }else if(WRONG[id]){
+    WRONG[id].ok = (WRONG[id].ok || 0) + 1;
+    if(WRONG[id].ok >= 2) delete WRONG[id];
+  }
+  recSave();
+}
+function recCard(){
+  const d = recTouch();
+  d.c++;
+  recSave();
+}
+function recFollow(){
+  const d = recTouch();
+  d.f++;
+  recSave();
+}
+function recStreak(){
+  let n = 0;
+  const d = new Date();
+  for(let i = 0; i < 400; i++){
+    const x = RDAY[keyOfDate(d)];
+    const active = x && ((x.q || 0) + (x.c || 0) + (x.f || 0)) > 0;
+    if(active) n++;
+    else if(i > 0) break;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+function wrongIds(){
+  return Object.keys(WRONG).filter(function(id){ return WRONG[id] && WRONG[id].n > 0; });
+}
+function rebuildQ(id){
+  const sp = id.indexOf('|');
+  if(sp < 0) return null;
+  const kind = id.slice(0, sp), key = id.slice(sp + 1);
+  if(kind === 'tone'){
+    const t = DATA.tones.filter(function(x){ return x.a === key; })[0];
+    return t ? makeToneQ(t) : null;
+  }
+  if(kind === 'mean'){
+    const w = DATA.words.filter(function(x){ return x.a === key; })[0];
+    return w ? makeMeaningQ(w) : null;
+  }
+  if(kind === 'jp'){
+    const w = DATA.words.filter(function(x){ return x.w === key; })[0];
+    return w ? makeJpQ(w) : null;
+  }
+  return null;
+}
+function buildWrongQuiz(){
+  const ids = wrongIds().sort(function(a, b){ return (WRONG[b].n || 0) - (WRONG[a].n || 0); });
+  const list = [];
+  ids.slice(0, 10).forEach(function(id){
+    if(WRONG[id].tag === '听音辨调'){
+      const sp = id.indexOf('|');
+      const key = id.slice(sp + 1);
+      if(DATA.tones.filter(function(x){ return x.a === key; }).length) list.push(rebuildQ(id));
+    }
+  });
+  ids.slice(0, 10).forEach(function(id){
+    if(list.length >= 10) return;
+    if(WRONG[id].tag !== '听音辨调'){
+      const q = rebuildQ(id);
+      if(q) list.push(q);
+    }
+  });
+  return shuffleArr(list.filter(function(x){ return !!x; }));
+}
+function renderRec(w){
+  const tk = todayKey();
+  const td = dayOf(tk);
+  const wrong = wrongIds();
+  const st = recStreak();
+  const pctToday = td.q ? Math.round(td.r / td.q * 100) : 0;
+
+  let totalQ = 0, totalR = 0, totalC = 0, totalF = 0;
+  Object.keys(RDAY).forEach(function(k){
+    const x = RDAY[k];
+    totalQ += x.q || 0; totalR += x.r || 0; totalC += x.c || 0; totalF += x.f || 0;
+  });
+  const srs = srsStats();
+
+  const days = [];
+  for(let i = 6; i >= 0; i--){
+    const dd = new Date(Date.now() - i * 86400000);
+    const k = keyOfDate(dd);
+    const v = RDAY[k] || {};
+    days.push({label:(dd.getMonth() + 1) + '/' + dd.getDate(), n:(v.q || 0) + (v.c || 0) + (v.f || 0), q:v.q || 0});
+  }
+  const mx = Math.max.apply(null, days.map(function(x){ return x.n; })) || 1;
+  let bars = '';
+  days.forEach(function(x){
+    const h = Math.max(3, Math.round(x.n / mx * 78));
+    bars += '<div><b>' + (x.n ? x.n : '') + '</b><i style="height:' + h + 'px"></i><em>' + x.label + '</em></div>';
+  });
+
+  let wlist = '';
+  const sorted = wrong.sort(function(a, b){ return (WRONG[b].n || 0) - (WRONG[a].n || 0); });
+  if(!sorted.length){
+    wlist = '<div class="recempty">还没有错题。练习里答错的题会自动收进这里，连对两次就毕业。</div>';
+  }else{
+    sorted.slice(0, 8).forEach(function(id){
+      const it = WRONG[id];
+      const tg = ({'听音辨调':'辨调','听音选义':'选义','看字选粤拼':'粤拼'})[it.tag] || it.tag;
+      wlist += '<div class="witem"><span class="wt">' + tg + '</span>'
+        + '<span class="wm">' + (it.show || '—') + '<small>' + (it.ans || '') + '</small></span>'
+        + '<span class="wn">错 ' + it.n + ' 次</span></div>';
+    });
+  }
+
+  w.innerHTML = '<h2 class="sec">记录</h2><p class="sub">练习正确率、每日强度、错题都在这里</p>'
+    + '<div class="recwrap">'
+    + '<div class="recgrid">'
+    + '<div class="recbox"><b>' + st + '</b><span>连续打卡 天</span></div>'
+    + '<div class="recbox"><b>' + td.q + '</b><span>今日答题</span></div>'
+    + '<div class="recbox"><b>' + (td.q ? pctToday + '%' : '—') + '</b><span>今日正确率</span></div>'
+    + '<div class="recbox"><b>' + wrong.length + '</b><span>待消灭错题</span></div>'
+    + '</div>'
+    + '<div class="recsec">近 7 天练习量</div>'
+    + '<div class="recbar">' + bars + '</div>'
+    + '<div class="recsec">累计</div>'
+    + '<div class="recgrid">'
+    + '<div class="recbox"><b>' + totalQ + '</b><span>总答题</span></div>'
+    + '<div class="recbox"><b>' + (totalQ ? Math.round(totalR / totalQ * 100) + '%' : '—') + '</b><span>总正确率</span></div>'
+    + '<div class="recbox"><b>' + totalC + '</b><span>闪卡评分</span></div>'
+    + '<div class="recbox"><b>' + srs.mastered + '</b><span>已掌握卡片</span></div>'
+    + '</div>'
+    + '<div class="recsec">错题本</div>'
+    + wlist
+    + '<div class="recbtns">'
+    + (wrong.length ? '<button class="main" id="recgo">重练错题</button>' : '')
+    + '<button id="recclr">清空记录</button>'
+    + '</div></div>';
+
+  const go = document.getElementById('recgo');
+  if(go) go.onclick = function(){
+    const list = buildWrongQuiz();
+    if(!list.length){ startQuiz(); } else { startQuiz(list); }
+    cur = 'quiz';
+    renderTabs();
+    render();
+  };
+  document.getElementById('recclr').onclick = function(){
+    if(confirm('清空答题记录和错题本？闪卡进度不受影响。')){
+      RDAY = {}; WRONG = {}; recSave(); render();
+    }
+  };
+}
+
 /* ---------- 关于 ---------- */
 function renderAbout(w){
   w.innerHTML = '<h2 class="sec">关于</h2>'
     + '<p class="sub">粤学 · 粤拼声母韵母与九声六调</p>'
     + '<div class="panel aboutbox">'
     + '<div class="aname">粤 学</div>'
-    + '<div class="aver">版本 1.3.5</div>'
+    + '<div class="aver">版本 1.4.0</div>'
     + '<div class="acopy"><b>© 2026 Quiddre (LZM). All Rights Reserved.</b></div>'
     + '<div class="acopy">本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。</div>'
     + '</div>'
     + '<div class="panel" style="text-align:center">'
-    + '<p class="sub" style="margin:0">粤语学习工具 · 160 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 间隔重复闪卡 · 跟读录音</p>'
+    + '<p class="sub" style="margin:0">粤语学习工具 · 160 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 闪卡 · 跟读 · 记录</p>'
     + '</div>';
 }
 /* ---------- 通用绑定 ---------- */
@@ -962,6 +1184,7 @@ document.addEventListener('keydown', function(e){
   if(e.code === 'ArrowRight'){ const b = document.getElementById('flip'); if(b) b.click(); }
 });
 
+recLoad();
 renderTabs();
 render();
 /* ---------- 网页版：离线缓存 ---------- */
