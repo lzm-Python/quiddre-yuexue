@@ -260,6 +260,9 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
 .fdtwo{display:flex;flex-direction:column;gap:5px;align-items:flex-start;}
 .fdtwo span{font-size:12px;color:var(--ink);background:var(--cream);border-radius:10px;padding:5px 10px;white-space:nowrap;}
 .fdtip{margin-top:8px;font-size:12px;color:#8a7b6e;line-height:1.6;padding:0 4px;}
+.fdbest{margin-top:8px;font-size:12px;color:#8a7b6e;}
+.witem.fw{cursor:pointer;}
+.witem.fw:hover{background:#fffaf0;}
 </style>
 </head>
 <body>
@@ -823,6 +826,30 @@ let fdChunks = [], fdRecorder = null, fdStream = null;
 let fdBlob = null, fdUrl = null, fdSecs = 0, fdTicker = null;
 let fdOrig = null, fdMine = null;
 const FD_CACHE = {};
+const FD_KEY = 'yuexue_fd_1';
+let FD = {};
+let fdPending = false;
+let fdRecA = '';
+function fdLoadRec(){
+  try{ FD = JSON.parse(localStorage.getItem(FD_KEY) || '{}') || {}; }catch(e){ FD = {}; }
+  if(typeof FD !== 'object' || !FD) FD = {};
+  return FD;
+}
+function fdSaveRec(a, sc){
+  if(!a) return;
+  fdLoadRec();
+  const r = FD[a] || {best:0, last:0, n:0, t:0};
+  r.n = (r.n || 0) + 1;
+  r.last = sc;
+  r.t = Date.now();
+  if(sc > (r.best || 0)) r.best = sc;
+  FD[a] = r;
+  try{ localStorage.setItem(FD_KEY, JSON.stringify(FD)); }catch(e){}
+}
+function fdBestOf(a){
+  const r = FD[a];
+  return r && r.best ? r.best : 0;
+}
 
 function fdRevoke(){
   if(fdUrl){ try{ URL.revokeObjectURL(fdUrl); }catch(e){} fdUrl = null; }
@@ -918,6 +945,8 @@ function fdBeginRec(){
       fdRevoke();
       fdUrl = URL.createObjectURL(fdBlob);
       fdState = 'done';
+      fdRecA = FOLLOW[fdIdx].a;
+      fdPending = true;
       recFollow();
       render();
       if(fdBlob.arrayBuffer){
@@ -926,6 +955,7 @@ function fdBeginRec(){
         });
       }
     };
+    fdRecA = FOLLOW[fdIdx].a;
     fdState = 'rec'; fdSecs = 0;
     fdRecorder.start();
     fdTicker = setInterval(function(){
@@ -1009,6 +1039,7 @@ function fdPaintScore(){
   if(!box) return;
   const s = fdScore(fdOrig, fdMine);
   if(!s){ box.innerHTML = ""; return; }
+  if(fdPending){ fdPending = false; fdSaveRec(fdRecA || (FOLLOW[fdIdx] || {}).a, s.total); }
   const sec = fdState === "rec" ? Math.max(1, fdSecs) : s.dM;
   const gap = Math.abs(s.dO - s.dM);
   const short = s.rate < 0.45 ? "，只录到一小段，重来一遍" : "";
@@ -1028,6 +1059,7 @@ function renderFollow(w){
     + '<div class="fdword' + (it.w.length > 9 ? ' small' : '') + '">' + it.w + '</div>'
     + '<div class="fdjp">' + it.j + '</div>'
     + '<div class="fdzh">' + it.z + '</div>'
+    + (fdBestOf(it.a) ? '<div class="fdbest">这句最高 ' + fdBestOf(it.a) + ' 分</div>' : '')
     + '<div class="fbtns fdbtnrow">'
     + '<div style="flex:1 0 100%;text-align:center"><button id="fdplay" style="width:150px">听原音</button></div>'
     + recBtn
@@ -1189,6 +1221,8 @@ function renderRec(w){
     totalQ += x.q || 0; totalR += x.r || 0; totalC += x.c || 0; totalF += x.f || 0;
   });
   const srs = srsStats();
+  fdLoadRec();
+  const fdOk = Object.keys(FD).filter(function(a){ return (FD[a].best || 0) >= 85; }).length;
 
   const days = [];
   for(let i = 6; i >= 0; i--){
@@ -1204,6 +1238,24 @@ function renderRec(w){
     bars += '<div><b>' + (x.n ? x.n : '') + '</b><i style="height:' + h + 'px"></i><em>' + x.label + '</em></div>';
   });
 
+  fdLoadRec();
+  const weak = [];
+  FOLLOW.forEach(function(it, idx){
+    const r = FD[it.a];
+    if(!r || !r.n) return;
+    if((r.best || 0) < 70) weak.push({idx:idx, it:it, best:r.best || 0, n:r.n});
+  });
+  weak.sort(function(a, b){ return a.best - b.best; });
+  let fwlist = '';
+  if(!weak.length){
+    fwlist = '<div class="recempty">还没有跟读记录。去跟读页录几句，读得不到 70 分的句子会排在这里。</div>';
+  }else{
+    weak.slice(0, 6).forEach(function(x){
+      fwlist += '<div class="witem fw" data-fi="' + x.idx + '"><span class="wt">跟读</span>'
+        + '<span class="wm">' + x.it.w + '<small>' + x.it.j + '</small></span>'
+        + '<span class="wn">' + x.best + ' 分</span></div>';
+    });
+  }
   let wlist = '';
   const sorted = wrong.sort(function(a, b){ return (WRONG[b].n || 0) - (WRONG[a].n || 0); });
   if(!sorted.length){
@@ -1234,7 +1286,11 @@ function renderRec(w){
     + '<div class="recbox"><b>' + (totalQ ? Math.round(totalR / totalQ * 100) + '%' : '—') + '</b><span>总正确率</span></div>'
     + '<div class="recbox"><b>' + totalC + '</b><span>闪卡评分</span></div>'
     + '<div class="recbox"><b>' + srs.mastered + '</b><span>已掌握卡片</span></div>'
+    + '<div class="recbox"><b>' + totalF + '</b><span>跟读录音</span></div>'
+    + '<div class="recbox"><b>' + fdOk + '</b><span>跟读过关</span></div>'
     + '</div>'
+    + '<div class="recsec">跟读薄弱</div>'
+    + fwlist
     + '<div class="recsec">错题本</div>'
     + wlist
     + '<div class="recbtns">'
@@ -1250,9 +1306,18 @@ function renderRec(w){
     renderTabs();
     render();
   };
+  w.querySelectorAll('.witem.fw').forEach(function(el){
+    el.onclick = function(){
+      const i = parseInt(el.dataset.fi, 10);
+      if(isNaN(i) || !FOLLOW[i]) return;
+      fdReset(); fdPending = false; fdIdx = i; cur = 'follow'; renderTabs(); render();
+    };
+  });
   document.getElementById('recclr').onclick = function(){
-    if(confirm('清空答题记录和错题本？闪卡进度不受影响。')){
-      RDAY = {}; WRONG = {}; recSave(); render();
+    if(confirm('清空答题、错题和跟读成绩？闪卡进度不受影响。')){
+      RDAY = {}; WRONG = {}; FD = {}; fdPending = false;
+      try{ localStorage.removeItem(FD_KEY); }catch(e){}
+      recSave(); render();
     }
   };
 }
@@ -1263,7 +1328,7 @@ function renderAbout(w){
     + '<p class="sub">粤学 · 粤拼声母韵母与九声六调</p>'
     + '<div class="panel aboutbox">'
     + '<div class="aname">粤 学</div>'
-    + '<div class="aver">版本 1.5.0</div>'
+    + '<div class="aver">版本 1.5.5</div>'
     + '<div class="acopy"><b>© 2026 Quiddre (LZM). All Rights Reserved.</b></div>'
     + '<div class="acopy">本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。</div>'
     + '</div>'
