@@ -130,6 +130,23 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
 .srsdone .sbig{font-size:26px;font-weight:800;color:var(--red);letter-spacing:2px;}
 .srsdone .srow{font-size:13px;color:var(--ink2);letter-spacing:1px;}
 .srsdone .srow.warm{color:var(--gold);}
+/* 跟读 */
+.fdbox{max-width:640px;margin:0 auto;text-align:center;}
+.fdword{font-size:34px;font-weight:800;color:var(--red);letter-spacing:2px;line-height:1.35;}
+.fdjp{font-size:15px;color:var(--green);margin-top:8px;}
+.fdzh{font-size:15px;color:var(--ink2);margin-top:8px;}
+.fdbtnrow{margin-top:18px;}
+.fdwaves{margin-top:16px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 12px 8px;}
+.fdlabel{font-size:11px;color:var(--ink2);letter-spacing:1px;text-align:left;margin:6px 0 4px;}
+.wave{display:flex;align-items:flex-end;gap:2px;height:54px;}
+.wave i{flex:1 1 0;background:#d9cbb4;border-radius:2px;min-height:2px;}
+.wave.orig i{background:var(--gold);}
+.wave.mine i{background:var(--green);}
+.wave.empty{font-size:12px;color:#b8a99c;justify-content:center;align-items:center;}
+.fdnav{display:flex;gap:14px;justify-content:center;align-items:center;margin-top:16px;font-size:13px;color:var(--ink2);}
+.fdnav button{padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink);font-size:13px;}
+.fbtns button.rec{background:#2b6b4a;border-color:#2b6b4a;color:#fff;}
+
 
 /* 练习 */
 .quizwrap{max-width:640px;margin:0 auto;}
@@ -258,6 +275,7 @@ const VIEWS = [
   {k:'dict', n:'词典'},
   {k:'flash', n:'闪卡'},
   {k:'quiz', n:'练习'},
+  {k:'follow', n:'跟读'},
   {k:'about', n:'关于'},
 ];
 let cur = 'initials';
@@ -289,6 +307,7 @@ function render(){
   if(cur === 'dict') return renderDict(w);
   if(cur === 'flash') return renderFlash(w);
   if(cur === 'quiz') return renderQuiz(w);
+  if(cur === 'follow') return renderFollow(w);
   if(cur === 'about') return renderAbout(w);
 }
 
@@ -736,18 +755,193 @@ function renderQuizDone(w){
   document.getElementById('again').onclick = function(){ startQuiz(); render(); };
 }
 
+/* ---------- 跟读录音对比 ---------- */
+const FOLLOW = [];
+DATA.dialogues.forEach(function(d){
+  d.lines.forEach(function(l){ FOLLOW.push({w:l.c, j:l.jp, z:l.zh, a:l.a}); });
+});
+
+let fdIdx = 0;
+let fdState = 'idle';
+let fdChunks = [], fdRecorder = null, fdStream = null;
+let fdBlob = null, fdUrl = null, fdSecs = 0, fdTicker = null;
+let fdOrig = null, fdMine = null;
+const FD_CACHE = {};
+
+function fdRevoke(){
+  if(fdUrl){ try{ URL.revokeObjectURL(fdUrl); }catch(e){} fdUrl = null; }
+}
+function fdStopTracks(){
+  if(fdStream){ fdStream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} }); fdStream = null; }
+}
+function fdReset(){
+  fdStopTracks();
+  if(fdTicker){ clearInterval(fdTicker); fdTicker = null; }
+  fdRecorder = null; fdChunks = []; fdSecs = 0;
+  fdRevoke();
+  fdBlob = null; fdMine = null;
+  fdState = 'idle';
+}
+function fdPeaks(buf, n){
+  const ch = buf.getChannelData(0);
+  const step = Math.max(1, Math.floor(ch.length / n));
+  const out = [];
+  for(let i = 0; i < n; i++){
+    let m = 0;
+    for(let k = i * step; k < (i + 1) * step && k < ch.length; k += 2){
+      const v = ch[k] < 0 ? -ch[k] : ch[k];
+      if(v > m) m = v;
+    }
+    out.push(m);
+  }
+  const mx = Math.max.apply(null, out) || 1;
+  return out.map(function(x){ return x / mx; });
+}
+function fdDecode(ab, cb){
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC){ cb(null); return; }
+    const ac = new AC();
+    ac.decodeAudioData(ab.slice(0), function(buf){
+      const r = {peaks:fdPeaks(buf, 48), dur:buf.duration};
+      try{ ac.close(); }catch(e){}
+      cb(r);
+    }, function(){ try{ ac.close(); }catch(e){} cb(null); });
+  }catch(e){ cb(null); }
+}
+function fdWave(o, cls){
+  if(!o) return '<div class="wave empty">还没有</div>';
+  let h = '';
+  o.peaks.forEach(function(v){ h += '<i style="height:' + Math.max(2, Math.round(v * 50)) + 'px"></i>'; });
+  return '<div class="wave ' + cls + '">' + h + '</div>';
+}
+function fdPaint(){
+  const box = document.getElementById('fdwaves');
+  if(!box) return;
+  box.innerHTML = '<div class="fdlabel">原音' + (fdOrig ? '　' + fdOrig.dur.toFixed(1) + ' 秒' : '') + '</div>'
+    + fdWave(fdOrig, 'orig')
+    + '<div class="fdlabel">我的' + (fdMine ? '　' + fdMine.dur.toFixed(1) + ' 秒' : (fdState === 'rec' ? '　录音中 ' + fdSecs + ' 秒' : '')) + '</div>'
+    + fdWave(fdMine, 'mine');
+}
+function fdLoadOrig(){
+  const it = FOLLOW[fdIdx];
+  if(!it) return;
+  if(FD_CACHE[it.a]){ fdOrig = FD_CACHE[it.a]; fdPaint(); return; }
+  fdOrig = null;
+  try{
+    fetch('audio/' + it.a + '.mp3').then(function(r){ return r.arrayBuffer(); }).then(function(ab){
+      fdDecode(ab, function(o){
+        if(!o) return;
+        FD_CACHE[it.a] = o;
+        if(FOLLOW[fdIdx].a === it.a){ fdOrig = o; fdPaint(); }
+      });
+    }).catch(function(){});
+  }catch(e){}
+}
+function fdBeginRec(){
+  if(fdState === 'rec') return;
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    alert('这个环境调不到麦克风，请用桌面版，或用 Chrome / Edge 打开网页版');
+    return;
+  }
+  fdRevoke(); fdBlob = null; fdMine = null;
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(st){
+    fdStream = st;
+    fdChunks = [];
+    let opts = null;
+    try{
+      if(window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) opts = {mimeType:'audio/webm;codecs=opus'};
+    }catch(e){}
+    fdRecorder = opts ? new MediaRecorder(st, opts) : new MediaRecorder(st);
+    fdRecorder.ondataavailable = function(e){ if(e.data && e.data.size) fdChunks.push(e.data); };
+    fdRecorder.onstop = function(){
+      fdStopTracks();
+      if(fdTicker){ clearInterval(fdTicker); fdTicker = null; }
+      fdBlob = new Blob(fdChunks, {type:'audio/webm'});
+      fdRevoke();
+      fdUrl = URL.createObjectURL(fdBlob);
+      fdState = 'done';
+      render();
+      if(fdBlob.arrayBuffer){
+        fdBlob.arrayBuffer().then(function(ab){
+          fdDecode(ab, function(o){ if(o){ fdMine = o; fdPaint(); } });
+        });
+      }
+    };
+    fdState = 'rec'; fdSecs = 0;
+    fdRecorder.start();
+    fdTicker = setInterval(function(){
+      fdSecs++;
+      const b = document.getElementById('fdrec');
+      if(b) b.textContent = '停止录音 ' + fdSecs + 's';
+      fdPaint();
+    }, 1000);
+    render();
+  }).catch(function(err){
+    fdReset();
+    alert('打不开麦克风：' + (err && err.message ? err.message : '未知原因') + '\n请检查系统或浏览器的麦克风权限');
+    render();
+  });
+}
+function renderFollow(w){
+  const it = FOLLOW[fdIdx];
+  const recBtn = fdState === 'rec'
+    ? '<button class="main rec" id="fdrec">停止录音 ' + fdSecs + 's</button>'
+    : '<button class="main" id="fdrec">开始录音</button>';
+  w.innerHTML = '<h2 class="sec">跟读对比</h2>'
+    + '<p class="sub">先点「听原音」，再录一遍自己的，两条波形摆一起看长短和起伏</p>'
+    + '<div class="panel fdbox">'
+    + '<div class="fdword">' + it.w + '</div>'
+    + '<div class="fdjp">' + it.j + '</div>'
+    + '<div class="fdzh">' + it.z + '</div>'
+    + '<div class="fbtns fdbtnrow">'
+    + '<div style="flex:1 0 100%;text-align:center"><button id="fdplay" style="width:150px">听原音</button></div>'
+    + recBtn
+    + (fdState === 'done' ? '<button id="fdmy">听我的</button><button id="fdagain">重录</button>' : '')
+    + '</div>'
+    + '<div class="fdwaves" id="fdwaves"></div>'
+    + '</div>'
+    + '<div class="fdnav"><button id="fdprev">上一句</button><span>' + (fdIdx + 1) + ' / ' + FOLLOW.length + '</span><button id="fdnext">下一句</button></div>';
+
+  document.getElementById('fdplay').onclick = function(){ say(it.a); };
+  document.getElementById('fdrec').onclick = function(){
+    if(fdState === 'rec'){ if(fdRecorder){ try{ fdRecorder.stop(); }catch(e){} } return; }
+    fdBeginRec();
+  };
+  const my = document.getElementById('fdmy');
+  if(my) my.onclick = function(){
+    if(!fdUrl) return;
+    if(curAudio){ try{ curAudio.pause(); }catch(e){} }
+    curAudio = new Audio(fdUrl);
+    const p = curAudio.play();
+    if(p && p.catch) p.catch(function(){});
+  };
+  const ag = document.getElementById('fdagain');
+  if(ag) ag.onclick = function(){ fdBeginRec(); };
+  document.getElementById('fdprev').onclick = function(){
+    if(fdState === 'rec') return;
+    fdReset(); fdIdx = (fdIdx - 1 + FOLLOW.length) % FOLLOW.length; render();
+  };
+  document.getElementById('fdnext').onclick = function(){
+    if(fdState === 'rec') return;
+    fdReset(); fdIdx = (fdIdx + 1) % FOLLOW.length; render();
+  };
+  fdPaint();
+  fdLoadOrig();
+}
+
 /* ---------- 关于 ---------- */
 function renderAbout(w){
   w.innerHTML = '<h2 class="sec">关于</h2>'
     + '<p class="sub">粤学 · 粤拼声母韵母与九声六调</p>'
     + '<div class="panel aboutbox">'
     + '<div class="aname">粤 学</div>'
-    + '<div class="aver">版本 1.3.0</div>'
+    + '<div class="aver">版本 1.3.5</div>'
     + '<div class="acopy"><b>© 2026 Quiddre (LZM). All Rights Reserved.</b></div>'
     + '<div class="acopy">本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。</div>'
     + '</div>'
     + '<div class="panel" style="text-align:center">'
-    + '<p class="sub" style="margin:0">粤语学习工具 · 160 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 间隔重复闪卡</p>'
+    + '<p class="sub" style="margin:0">粤语学习工具 · 160 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 间隔重复闪卡 · 跟读录音</p>'
     + '</div>';
 }
 /* ---------- 通用绑定 ---------- */
