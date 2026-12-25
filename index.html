@@ -263,6 +263,18 @@ p.sub{font-size:12px;color:var(--ink2);margin-bottom:16px;letter-spacing:.5px;}
 .fdbest{margin-top:8px;font-size:12px;color:#8a7b6e;}
 .witem.fw{cursor:pointer;}
 .witem.fw:hover{background:#fffaf0;}
+
+/* ===== 拼写 ===== */
+.spellline{display:flex;align-items:flex-start;gap:8px;margin:9px 0;}
+.sptag{flex:0 0 40px;font-size:13px;color:var(--ink2);line-height:38px;}
+.spopts{display:flex;flex-wrap:wrap;gap:6px;}
+.spopt{min-width:46px;padding:8px 10px;border:1px solid var(--line);background:var(--paper);
+  border-radius:8px;font-size:15px;color:var(--ink);font-family:inherit;cursor:pointer;}
+.spopt.on{background:var(--red);border-color:var(--red);color:#fff;}
+.spopt.ok{background:#2f6b42;border-color:#2f6b42;color:#fff;}
+.spopt.bad{background:#a03b22;border-color:#a03b22;color:#fff;}
+.spans{text-align:center;font-size:17px;color:var(--ink);margin:14px 0 2px;letter-spacing:.5px;}
+.spans b{color:var(--red);font-size:20px;}
 </style>
 </head>
 <body>
@@ -312,6 +324,7 @@ const VIEWS = [
   {k:'flash', n:'闪卡'},
   {k:'quiz', n:'练习'},
   {k:'listen', n:'听辨'},
+  {k:'spell', n:'拼写'},
   {k:'follow', n:'跟读'},
   {k:'rec', n:'记录'},
   {k:'about', n:'关于'},
@@ -346,6 +359,7 @@ function render(){
   if(cur === 'flash') return renderFlash(w);
   if(cur === 'quiz') return renderQuiz(w);
   if(cur === 'listen') return renderListen(w);
+  if(cur === 'spell') return renderSpell(w);
   if(cur === 'follow') return renderFollow(w);
   if(cur === 'rec') return renderRec(w);
   if(cur === 'about') return renderAbout(w);
@@ -1339,12 +1353,12 @@ function renderAbout(w){
     + '<p class="sub">粤学 · 粤拼声母韵母与九声六调</p>'
     + '<div class="panel aboutbox">'
     + '<div class="aname">粤 学</div>'
-    + '<div class="aver">版本 1.6.5</div>'
+    + '<div class="aver">版本 1.7.5</div>'
     + '<div class="acopy"><b>© 2026 Quiddre (LZM). All Rights Reserved.</b></div>'
     + '<div class="acopy">本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。</div>'
     + '</div>'
     + '<div class="panel" style="text-align:center">'
-    + '<p class="sub" style="margin:0">粤语学习工具 · 216 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 听辨 · 闪卡 · 跟读 · 记录</p>'
+    + '<p class="sub" style="margin:0">粤语学习工具 · 216 条发音 · 十九声母 / 五十三韵母 / 九声六调 · 练习 · 听辨 · 拼写 · 闪卡 · 跟读 · 记录</p>'
     + '</div>';
 }
 /* ---------- 听辨（最小对立组） ---------- */
@@ -1556,6 +1570,179 @@ function renderListenDone(w){
 }
 
 /* ---------- 通用绑定 ---------- */
+/* ---------- 拼写（粤拼拼读） ---------- */
+const SPELL_INI = ['ng','gw','kw','b','p','m','f','d','t','n','l','g','k','h','w','z','c','s','j'];
+
+function splitJp(jp){
+  const m = /^([a-z]+)([1-6])$/.exec(String(jp || '').trim());
+  if(!m) return null;
+  const syl = m[1], tone = m[2];
+  let ini = '';
+  for(let i = 0; i < SPELL_INI.length; i++){
+    if(syl.indexOf(SPELL_INI[i]) === 0){ ini = SPELL_INI[i]; break; }
+  }
+  if(!ini) return null;
+  const fin = syl.slice(ini.length);
+  if(!fin) return null;
+  return {ini:ini, fin:fin, tone:tone};
+}
+
+function spellBank(){
+  const seen = {}, out = [];
+  function add(jp, zh, a){
+    if(!jp || !a || String(jp).indexOf(' ') >= 0) return;
+    const p = splitJp(jp);
+    if(!p || seen[jp]) return;
+    seen[jp] = 1;
+    out.push({jp:jp, ini:p.ini, fin:p.fin, tone:p.tone, zh:zh || '', a:a});
+  }
+  DATA.words.forEach(function(w){ add(w.jp, w.w, w.a); });
+  DATA.initials.forEach(function(x){ add(x.jp, x.ex, x.a); });
+  DATA.finalGroups.forEach(function(g){ (g.items || []).forEach(function(x){ add(x.jp, x.ex, x.a); }); });
+  DATA.tones.forEach(function(x){ add(x.jp, x.ex, x.a); });
+  DATA.rusheng.forEach(function(x){ add(x.jp, x.ex, x.a); });
+  return out;
+}
+
+function spellOpts(all, right, n){
+  const pool = all.filter(function(x){ return x !== right; });
+  const picked = shuffleArr(pool).slice(0, n - 1);
+  picked.push(right);
+  return shuffleArr(picked);
+}
+
+function spellFinalsOf(bank){
+  const seen = {}, out = [];
+  bank.forEach(function(b){ if(!seen[b.fin]){ seen[b.fin] = 1; out.push(b.fin); } });
+  return out;
+}
+
+function buildSpell(){
+  const bank = spellBank();
+  const fins = spellFinalsOf(bank);
+  return shuffleArr(bank.slice()).slice(0, 8).map(function(it){
+    return {
+      id: 'spell|' + it.jp, tag: '粤拼拼写', show: it.zh, ans: it.jp,
+      item: it,
+      iniOpts: spellOpts(SPELL_INI, it.ini, 4),
+      finOpts: spellOpts(fins, it.fin, 5),
+      toneOpts: ['1','2','3','4','5','6']
+    };
+  });
+}
+
+let spellState = null;
+
+function startSpell(){
+  spellState = {list:buildSpell(), idx:0, score:0,
+    sel:{ini:null, fin:null, tone:null}, judged:false, ok:false, done:false};
+}
+
+function spellRec(good){
+  const d = recTouch();
+  d.q++;
+  if(good) d.r++;
+  recSave();
+}
+
+function renderSpell(w){
+  if(!spellState) startSpell();
+  if(spellState.done) return renderSpellDone(w);
+  const st = spellState;
+  const q = st.list[st.idx], it = q.item;
+  const pct = Math.round(st.idx / st.list.length * 100);
+
+  function row(label, key, opts, right){
+    let h = '<div class="spellline"><span class="sptag">' + label + '</span><div class="spopts">';
+    opts.forEach(function(o){
+      let cls = 'spopt';
+      if(st.judged){
+        if(o === right) cls += ' ok';
+        else if(o === st.sel[key]) cls += ' bad';
+      }else if(o === st.sel[key]) cls += ' on';
+      h += '<button class="' + cls + '" data-k="' + key + '" data-v="' + o + '">' + o + '</button>';
+    });
+    return h + '</div></div>';
+  }
+
+  const joined = (st.sel.ini || '') + (st.sel.fin || '') + (st.sel.tone || '');
+  const solve = '<div class="spans">' + (st.sel.ini || '？') + ' + ' + (st.sel.fin || '？')
+    + ' + ' + (st.sel.tone || '？') + ' = <b>' + (joined || '？') + '</b></div>';
+
+  let foot = '<div class="qfoot">';
+  if(!st.judged){
+    foot += '<p class="qverdict">第 ' + (st.idx + 1) + ' / ' + st.list.length
+      + ' 题　已答对 <b>' + st.score + '</b></p>';
+    if(st.sel.ini && st.sel.fin && st.sel.tone) foot += '<button class="main" id="sok">确认</button>';
+  }else{
+    foot += '<p class="qverdict" style="color:' + (st.ok ? '#2f6b42' : '#a03b22') + '">'
+      + (st.ok ? '拼对了' : '正确答案 ' + it.jp) + '　' + it.zh + '</p>';
+    foot += '<button class="main" id="snext">'
+      + (st.idx === st.list.length - 1 ? '看结果' : '下一题') + '</button>';
+  }
+  foot += '</div>';
+
+  w.innerHTML = '<h2 class="sec">拼写</h2><p class="sub">听音拼粤拼 · 声母 韵母 声调 三样都要对</p>'
+    + '<div class="quizwrap">'
+    + '<div class="qhead"><span class="qidx">' + (st.idx + 1) + ' / ' + st.list.length + '</span>'
+    + '<span class="qbar"><i style="width:' + pct + '%"></i></span>'
+    + '<span class="qscore">对 ' + st.score + '</span></div>'
+    + '<div class="qstem"><div class="qtype">粤拼拼写</div>'
+    + '<button class="qplay" id="splay">▶　听发音</button>'
+    + '<div class="qhint">「' + it.zh + '」—— 拼出它的粤拼</div></div>'
+    + row('声母', 'ini', q.iniOpts, it.ini)
+    + row('韵母', 'fin', q.finOpts, it.fin)
+    + row('声调', 'tone', q.toneOpts, it.tone)
+    + solve + foot + '</div>';
+
+  const pb = document.getElementById('splay');
+  if(pb) pb.onclick = function(){ say(it.a); };
+
+  w.querySelectorAll('.spopt').forEach(function(b){
+    b.onclick = function(){
+      if(st.judged) return;
+      st.sel[b.dataset.k] = b.dataset.v;
+      render();
+    };
+  });
+
+  const okb = document.getElementById('sok');
+  if(okb) okb.onclick = function(){
+    const good = st.sel.ini === it.ini && st.sel.fin === it.fin && st.sel.tone === it.tone;
+    st.judged = true; st.ok = good;
+    if(good) st.score++; else say(it.a);
+    spellRec(good);
+    render();
+  };
+
+  const nx = document.getElementById('snext');
+  if(nx) nx.onclick = function(){
+    if(st.idx === st.list.length - 1) st.done = true;
+    else st.idx++;
+    st.sel = {ini:null, fin:null, tone:null};
+    st.judged = false; st.ok = false;
+    render();
+  };
+}
+
+function renderSpellDone(w){
+  const n = spellState.list.length, s = spellState.score;
+  const pct = Math.round(s / n * 100);
+  let judge = '拼读是把耳朵听到的落成字母，多拼几组就顺了';
+  if(pct === 100) judge = '全对，声母韵母声调你能一次听准';
+  else if(pct >= 80) judge = '很稳，剩下的多半是长短音或入声尾巴';
+  else if(pct >= 60) judge = '大体对了，回头看看声母韵母页的写法';
+  else judge = '先把声母韵母的拼法过一遍，再回来拼';
+  w.innerHTML = '<h2 class="sec">拼写</h2><p class="sub">听音拼粤拼 · 声母 韵母 声调 三样都要对</p>'
+    + '<div class="quizwrap"><div class="qdone">'
+    + '<div class="dsc">' + s + ' / ' + n + '</div>'
+    + '<div class="dtxt">正确率 ' + pct + '%<br>' + judge + '</div>'
+    + '<button class="dbtn" id="spagain">再来一组</button>'
+    + '</div></div>';
+  document.getElementById('spagain').onclick = function(){ spellState = null; render(); };
+}
+
+
 function bindSpeak(root){
   root.querySelectorAll('[data-a]').forEach(function(el){
     if(!el.dataset.a) return;
