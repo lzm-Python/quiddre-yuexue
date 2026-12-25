@@ -1,4 +1,5 @@
-node_modules/
-dist/
-_shots/
-*.blockmap
+android/dist/
+android/.build/
+*.idsig
+*.keystore
+*.jks
