@@ -1,4 +1,7 @@
-android/dist/
+node_modules/
+dist/
+_shots/
+*.blockmap
 android/.build/
 *.idsig
 *.keystore
